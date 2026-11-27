@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Merry Christmas! Your Santa Card</title>
+<meta name="description" content="Type your name, add a photo, and see your Santa Christmas card. Your photo stays on your device.">
+<style>
+:root{--red:#A3141F;--red-dk:#6B0D14;--green-dk:#0B2A1F;--gold:#E2C68C;--snow:#FBF6EC;--ink:#2A1E18}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:24px 16px 40px;font-family:Georgia,"Times New Roman",serif;color:var(--snow);background:radial-gradient(ellipse at top,#17503A 0%,var(--green-dk) 70%);line-height:1.5}
+main{max-width:520px;margin:0 auto}
+h1{font-family:"Brush Script MT","Segoe Script","Apple Chancery",cursive;font-weight:400;font-size:clamp(3rem,13vw,4.6rem);color:var(--gold);text-align:center;margin:8px 0 4px;line-height:1.1}
+.lead{text-align:center;color:#EFE6D2;margin:0 0 22px}
+.card{background:rgba(6,26,19,.6);border:1px solid rgba(226,198,140,.35);border-radius:16px;padding:18px;margin-bottom:16px}
+.step{display:block;font-weight:bold;color:var(--gold);margin-bottom:10px;font-size:1.05rem}
+input[type=text]{width:100%;font:inherit;font-size:1.15rem;padding:12px 14px;border-radius:10px;border:1px solid var(--gold);background:var(--snow);color:var(--ink)}
+input[type=file]{display:none}
+.btn{display:block;width:100%;font:inherit;font-weight:bold;font-size:1.1rem;border:0;border-radius:999px;padding:14px 20px;min-height:50px;margin-top:10px;cursor:pointer;text-align:center;text-decoration:none}
+.btn-red{background:linear-gradient(#C21A28,var(--red) 55%,var(--red-dk));color:var(--snow);box-shadow:0 0 0 2px var(--gold)}
+.btn-gold{background:linear-gradient(#F6E7BD,var(--gold) 50%,#B8934A);color:var(--green-dk)}
+.btn-ghost{background:transparent;color:var(--gold);border:1px solid var(--gold)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.tip{font-size:.95rem;color:#D9CFB8;margin:10px 0 0}
+.stage{aspect-ratio:4/5;width:100%;background:#0a1f17;border-radius:8px;overflow:hidden}
+#edit{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.row{display:flex;align-items:center;gap:10px;margin-top:12px;color:var(--gold)}
+.row input{flex:1}
+.consent{display:flex;gap:10px;align-items:flex-start;margin-top:14px;cursor:pointer}
+.consent input{width:20px;height:20px;margin-top:4px;flex:none}
+.error{background:rgba(107,13,20,.75);border-left:4px solid #FF8A8A;padding:10px 12px;border-radius:6px;margin-top:12px}
+#cardImg{width:100%;display:block;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.foot{font-size:.95rem;color:#BFB6A4;text-align:center;margin-top:20px}
+.share-site{color:var(--gold);text-align:center;display:block;margin-top:14px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Merry Christmas!</h1>
+  <p class="lead">Type your name, add a photo, and see your Santa card.</p>
+
+  <section class="card">
+    <label class="step" for="name">1. Type your name</label>
+    <input type="text" id="name" maxlength="30" autocomplete="off" placeholder="Your name">
+  </section>
+
+  <section class="card">
+    <span class="step">2. Add your photo</span>
+    <label class="btn btn-gold" for="file">Choose a photo</label>
+    <input type="file" id="file" accept="image/*">
+    <p class="tip">On a computer, you can also copy a photo and press Ctrl+V.</p>
+    <div id="error" class="error hidden" role="alert"></div>
+  </section>
+
+  <section class="card hidden" id="editor">
+    <span class="step">3. Put Santa's costume on your face</span>
+    <div class="stage"><canvas id="edit" width="720" height="900"></canvas></div>
+    <p class="tip">Drag the hat and the beard so they sit right. Use the slider to make them bigger or smaller.</p>
+    <div class="row"><span>Size</span><input type="range" id="size" min="60" max="160" value="100"></div>
+    <label class="consent"><input type="checkbox" id="consent"><span>This is my photo, or everyone in it has said it's okay to use.</span></label>
+    <button class="btn btn-red" id="make" disabled>Make my Santa card</button>
+  </section>
+
+  <section class="card hidden" id="result">
+    <img id="cardImg" alt="Your Santa Christmas card">
+    <button class="btn btn-gold" id="download">Download my card</button>
+    <button class="btn btn-red" id="share">Share my card</button>
+    <a class="share-site" id="siteShare" target="_blank" rel="noopener">Send this website to friends on WhatsApp</a>
+    <button class="btn btn-ghost" id="again">Make another card</button>
+  </section>
+
+  <p class="foot">Your photo stays on your device. Nothing is uploaded or saved.</p>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const SCRIPT = '"Brush Script MT", "Segoe Script", "Apple Chancery", cursive';
+  const SERIF = 'Georgia, "Times New Roman", serif';
+  const QUOTE = "The magic of Christmas is not in the presents, but in the presence of love, kindness and the people who make life beautiful.";
+
+  // Costume positions are stored as fractions of the photo, so the same layout works in the preview and on the card.
+  const state = { img: null, hat: { x: 0.5, y: 0.3 }, beard: { x: 0.5, y: 0.5 }, scale: 1 };
+  const edit = $("edit");
+  const ectx = edit.getContext("2d");
+  let drag = null;
+  let dragOffset = { x: 0, y: 0 };
+  let cardUrl = null;
+
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  // ---------- drawing ----------
+  function drawHat(ctx, cx, cy, r) {
+    ctx.beginPath();
+    ctx.moveTo(cx - r, cy);
+    ctx.quadraticCurveTo(cx - 1.1 * r, cy - 1.7 * r, cx + 0.9 * r, cy - 2.2 * r);
+    ctx.quadraticCurveTo(cx + 0.2 * r, cy - 1.0 * r, cx + r, cy);
+    ctx.closePath();
+    ctx.fillStyle = "#C21A28";
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(cx + 0.9 * r, cy - 2.2 * r, 0.28 * r, 0, Math.PI * 2);
+    ctx.fillStyle = "#FBF6EC";
+    ctx.fill();
+
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(cx - 1.15 * r, cy - 0.24 * r, 2.3 * r, 0.48 * r, 0.2 * r);
+    else ctx.rect(cx - 1.15 * r, cy - 0.24 * r, 2.3 * r, 0.48 * r);
+    ctx.fillStyle = "#FBF6EC";
+    ctx.fill();
+  }
+
+  function drawBeard(ctx, cx, cy, r) {
+    ctx.fillStyle = "#FBF6EC";
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r, 0.95 * r, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i <= 6; i++) {
+      const a = Math.PI * (0.08 + (0.84 * i) / 6);
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * r * 0.92, cy + Math.sin(a) * r * 0.87, 0.3 * r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Draws the photo cropped to fill a rectangle, then the Santa costume on top.
+  function drawPortrait(ctx, x, y, w, h, img, st) {
+    const k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    const sw = w / k, sh = h / k;
+    ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+
+    const cx = x + w / 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 0.02 * w, y + h);
+    ctx.quadraticCurveTo(x + 0.02 * w, y + 0.74 * h, x + 0.26 * w, y + 0.68 * h);
+    ctx.quadraticCurveTo(cx, y + 0.78 * h, x + 0.74 * w, y + 0.68 * h);
+    ctx.quadraticCurveTo(x + 0.98 * w, y + 0.74 * h, x + 0.98 * w, y + h);
+    ctx.closePath();
+    const coat = ctx.createLinearGradient(0, y + 0.68 * h, 0, y + h);
+    coat.addColorStop(0, "#C21A28");
+    coat.addColorStop(1, "#6B0D14");
+    ctx.fillStyle = coat;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(x + 0.26 * w, y + 0.68 * h);
+    ctx.quadraticCurveTo(cx, y + 0.78 * h, x + 0.74 * w, y + 0.68 * h);
+    ctx.lineWidth = 0.07 * w;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#FBF6EC";
+    ctx.stroke();
+
+    ctx.fillStyle = "#E2C68C";
+    for (const f of [0.84, 0.92]) {
+      ctx.beginPath();
+      ctx.arc(cx, y + f * h, 0.018 * w, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawHat(ctx, x + st.hat.x * w, y + st.hat.y * h, 0.15 * w * st.scale);
+    drawBeard(ctx, x + st.beard.x * w, y + st.beard.y * h, 0.2 * w * st.scale);
+  }
+
+  function renderEdit() {
+    ectx.fillStyle = "#0a1f17";
+    ectx.fillRect(0, 0, edit.width, edit.height);
+    if (state.img) drawPortrait(ectx, 0, 0, edit.width, edit.height, state.img, state);
+  }
+
+  // ---------- dragging the hat and beard ----------
+  const hatUnit = () => 0.15 * edit.width * state.scale;
+
+  function anchorFor(name) {
+    const w = edit.width, h = edit.height;
+    if (name === "hat") return { x: state.hat.x * w, y: state.hat.y * h - hatUnit() };
+    return { x: state.beard.x * w, y: state.beard.y * h };
+  }
+
+  function moveTo(name, ax, ay) {
+    const w = edit.width, h = edit.height;
+    if (name === "hat") {
+      state.hat.x = clamp(ax / w, 0, 1);
+      state.hat.y = clamp((ay + hatUnit()) / h, 0, 1);
+    } else {
+      state.beard.x = clamp(ax / w, 0, 1);
+      state.beard.y = clamp(ay / h, 0, 1);
+    }
+  }
+
+  function canvasPoint(e) {
+    const r = edit.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) * edit.width) / r.width, y: ((e.clientY - r.top) * edit.height) / r.height };
+  }
+
+  function pick(p) {
+    const hat = anchorFor("hat"), beard = anchorFor("beard");
+    const dh = Math.hypot(p.x - hat.x, p.y - hat.y);
+    const db = Math.hypot(p.x - beard.x, p.y - beard.y);
+    if (Math.min(dh, db) > 0.2 * edit.width) return null;
+    return dh <= db ? "hat" : "beard";
+  }
+
+  edit.addEventListener("pointerdown", (e) => {
+    if (!state.img) return;
+    const p = canvasPoint(e);
+    const name = pick(p);
+    if (!name) return;
+    drag = name;
+    const a = anchorFor(name);
+    dragOffset = { x: p.x - a.x, y: p.y - a.y };
+    edit.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  edit.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const p = canvasPoint(e);
+    moveTo(drag, p.x - dragOffset.x, p.y - dragOffset.y);
+    renderEdit();
+  });
+  const stopDrag = () => { drag = null; };
+  edit.addEventListener("pointerup", stopDrag);
+  edit.addEventListener("pointercancel", stopDrag);
+
+  $("size").addEventListener("input", (e) => {
+    state.scale = e.target.value / 100;
+    renderEdit();
+  });
+
+  // ---------- loading the photo ----------
+  function showError(msg) {
+    $("error").textContent = msg;
+    $("error").classList.remove("hidden");
+  }
+  function clearError() {
+    $("error").classList.add("hidden");
+    $("error").textContent = "";
+  }
+
+  async function detectFace(img) {
+    if (!("FaceDetector" in window)) return null;
+    try {
+      const faces = await new window.FaceDetector({ fastMode: true, maxDetectedFaces: 1 }).detect(img);
+      return faces[0] ? faces[0].boundingBox : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function loadFile(file) {
+    clearError();
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return showError("Please choose a photo, such as a JPG or PNG.");
+    if (file.size > 25 * 1024 * 1024) return showError("That photo is larger than 25 MB. Please choose a smaller one.");
+
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    try {
+      await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = url; });
+    } catch {
+      return showError("This photo can't be opened in this browser. Try a JPG or PNG.");
+    }
+    if (Math.min(img.naturalWidth, img.naturalHeight) < 200) {
+      return showError("This photo is too small. Please choose a larger one.");
+    }
+
+    state.img = img;
+    const face = await detectFace(img);
+    if (face) {
+      const W = img.naturalWidth, H = img.naturalHeight;
+      const fx = (face.x + face.width / 2) / W;
+      state.hat = { x: fx, y: face.y / H };
+      state.beard = { x: fx, y: (face.y + face.height * 0.95) / H };
+      state.scale = clamp(3.3 * (face.width / W), 0.6, 1.6);
+    } else {
+      state.hat = { x: 0.5, y: 0.3 };
+      state.beard = { x: 0.5, y: 0.5 };
+      state.scale = 1;
+    }
+    $("size").value = Math.round(state.scale * 100);
+    $("editor").classList.remove("hidden");
+    renderEdit();
+    updateButton();
+    $("editor").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  $("file").addEventListener("change", (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    loadFile(f);
+  });
+
+  document.addEventListener("paste", (e) => {
+    const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+    if (!item) return;
+    e.preventDefault();
+    loadFile(item.getAsFile());
+  });
+
+  // ---------- the button and the name ----------
+  function cleanName(s) {
+    return s.replace(/[\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, 30);
+  }
+
+  function updateButton() {
+    $("make").disabled = !(state.img && cleanName($("name").value) && $("consent").checked);
+  }
+  $("name").addEventListener("input", updateButton);
+  $("consent").addEventListener("change", updateButton);
+
+  // ---------- building the card ----------
+  function wrap(ctx, text, maxWidth) {
+    const lines = [];
+    let line = "";
+    for (const word of text.split(" ")) {
+      const test = line ? line + " " + word : word;
+      if (ctx.measureText(test).width > maxWidth && line) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = test;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  function star(ctx, x, y, r) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const rad = i % 2 ? r * 0.42 : r;
+      const a = (Math.PI / 5) * i - Math.PI / 2;
+      ctx.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function buildCard(name) {
+    const W = 1080;
+    const PX = 140, PY = 120, PW = 800, PH = 1000;
+    const measure = document.createElement("canvas").getContext("2d");
+
+    // Shrink the big script title if the name is long.
+    let titleSize = 120;
+    const title = `Merry Christmas, ${name}!`;
+    measure.font = `${titleSize}px ${SCRIPT}`;
+    while (measure.measureText(title).width > W - 170 && titleSize > 56) {
+      titleSize -= 4;
+      measure.font = `${titleSize}px ${SCRIPT}`;
+    }
+
+    const ops = [];
+    let y = PY + PH + 150;
+    ops.push({ text: title, font: `${titleSize}px ${SCRIPT}`, color: "#E2C68C", y, glow: true });
+    y += 90;
+
+    const bodyFont = `600 40px ${SERIF}`;
+    const body = [
+      `Ho ho ho, ${name}! Santa has been reading the nice list, and your name is right at the top.`,
+      "May your days be filled with happiness, your heart with warmth, and your life with countless beautiful moments.",
+      "Wishing you love, laughter, success and a magical year ahead!",
+    ];
+    measure.font = bodyFont;
+    for (const para of body) {
+      for (const line of wrap(measure, para, 860)) {
+        ops.push({ text: line, font: bodyFont, color: "#FBF6EC", y });
+        y += 58;
+      }
+      y += 24;
+    }
+
+    ops.push({ divider: true, y });
+    y += 80;
+
+    const quoteFont = `italic 500 46px ${SERIF}`;
+    measure.font = quoteFont;
+    const quoteLines = wrap(measure, QUOTE, 820);
+    quoteLines.forEach((line, i) => {
+      const t = (i === 0 ? "\u201C" : "") + line + (i === quoteLines.length - 1 ? "\u201D" : "");
+      ops.push({ text: t, font: quoteFont, color: "#F3E3B8", y });
+      y += 64;
+    });
+
+    const H = Math.ceil(y + 80);
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const x = c.getContext("2d");
+
+    const bg = x.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, "#123E2D");
+    bg.addColorStop(0.5, "#0B2A1F");
+    bg.addColorStop(1, "#2A0A0F");
+    x.fillStyle = bg;
+    x.fillRect(0, 0, W, H);
+
+    let seed = 11;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 180; i++) {
+      x.fillStyle = `rgba(255,255,255,${0.15 + rnd() * 0.5})`;
+      x.beginPath();
+      x.arc(rnd() * W, rnd() * H, 1 + rnd() * 3.5, 0, Math.PI * 2);
+      x.fill();
+    }
+
+    x.save();
+    x.shadowColor = "rgba(0,0,0,.6)";
+    x.shadowBlur = 40;
+    x.shadowOffsetY = 18;
+    x.fillStyle = "#D9B46A";
+    x.fillRect(PX - 22, PY - 22, PW + 44, PH + 44);
+    x.restore();
+    x.fillStyle = "#6B0D14";
+    x.fillRect(PX - 8, PY - 8, PW + 16, PH + 16);
+    drawPortrait(x, PX, PY, PW, PH, state.img, state);
+    x.strokeStyle = "rgba(226,198,140,.7)";
+    x.lineWidth = 3;
+    x.strokeRect(PX, PY, PW, PH);
+
+    x.textAlign = "center";
+    x.textBaseline = "alphabetic";
+    for (const op of ops) {
+      if (op.divider) {
+        x.strokeStyle = "rgba(226,198,140,.75)";
+        x.lineWidth = 3;
+        x.beginPath();
+        x.moveTo(W / 2 - 170, op.y);
+        x.lineTo(W / 2 - 34, op.y);
+        x.moveTo(W / 2 + 34, op.y);
+        x.lineTo(W / 2 + 170, op.y);
+        x.stroke();
+        x.fillStyle = "#E2C68C";
+        star(x, W / 2, op.y, 16);
+        continue;
+      }
+      x.font = op.font;
+      x.fillStyle = op.color;
+      if (op.glow) {
+        x.save();
+        x.shadowColor = "rgba(226,198,140,.5)";
+        x.shadowBlur = 24;
+        x.fillText(op.text, W / 2, op.y);
+        x.restore();
+      } else {
+        x.fillText(op.text, W / 2, op.y);
+      }
+    }
+    return c;
+  }
+
+  $("make").addEventListener("click", () => {
+    const name = cleanName($("name").value);
+    if (!name || !state.img || !$("consent").checked) return;
+    cardUrl = buildCard(name).toDataURL("image/jpeg", 0.92);
+    $("cardImg").src = cardUrl;
+    $("result").classList.remove("hidden");
+    $("result").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  // ---------- download, share, reset ----------
+  function download() {
+    const a = document.createElement("a");
+    a.href = cardUrl;
+    a.download = "santa-christmas-card.jpg";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  $("download").addEventListener("click", download);
+
+  $("share").addEventListener("click", async () => {
+    try {
+      const blob = await (await fetch(cardUrl)).blob();
+      const file = new File([blob], "santa-christmas-card.jpg", { type: "image/jpeg" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Merry Christmas!", text: "Here is my Santa Christmas card!" });
+      } else {
+        download();
+        showError("Your card was downloaded. Attach it to a message to share it.");
+      }
+    } catch (err) {
+      if (err.name !== "AbortError") showError("Sharing didn't work on this device. Use Download instead.");
+    }
+  });
+
+  $("again").addEventListener("click", () => {
+    state.img = null;
+    cardUrl = null;
+    drag = null;
+    $("name").value = "";
+    $("consent").checked = false;
+    $("file").value = "";
+    $("cardImg").removeAttribute("src");
+    $("editor").classList.add("hidden");
+    $("result").classList.add("hidden");
+    clearError();
+    updateButton();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  if (location.protocol.startsWith("http")) {
+    $("siteShare").href = "https://wa.me/?text=" + encodeURIComponent("Make your own Santa Christmas card! 🎄 " + location.href);
+  } else {
+    $("siteShare").remove();
+  }
+
+  updateButton();
+})();
+</script>
+</body>
+</html>
